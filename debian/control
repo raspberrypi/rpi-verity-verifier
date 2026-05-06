@@ -1,0 +1,94 @@
+Source: rpi-verity-verifier
+Section: admin
+Priority: optional
+Maintainer: Tom Dewey <tom.dewey@raspberrypi.com>
+Build-Depends: debhelper-compat (= 13),
+               cmake (>= 3.15),
+               pkg-config,
+               libssl-dev,
+               libcryptsetup-dev,
+               librpifwcrypto-dev
+Standards-Version: 4.7.2
+Homepage: https://www.raspberrypi.com/
+Vcs-Git: https://github.com/raspberrypi/rpi-verity-verifier.git
+Vcs-Browser: https://github.com/raspberrypi/rpi-verity-verifier
+Rules-Requires-Root: no
+
+Package: rpi-verity-verifier
+Architecture: arm64
+Depends: ${shlibs:Depends}, ${misc:Depends},
+         initramfs-tools,
+         cryptsetup-bin,
+         rpifwcrypto
+Description: Boot-time verifier for signed dm-verity root hashes (Raspberry Pi)
+ Verifies a signed dm-verity root hash at boot, before dm-verity opens the
+ rootfs. Signatures are produced at provisioning time by rpi-fastbootd using
+ the device's OTP-bound ECDSA P-256 key; this package is the consumer side.
+ .
+ Intended for installation into an assembled rootfs image by rpi-image-gen,
+ not onto live systems. All preconditions (secure-boot enforcement,
+ lock_device_private_key=1) are checked at boot time by the verifier binary
+ itself. On any failure the device reboots.
+ .
+ Image builders can run the rpi-verity-image-check lint tool (from
+ librpi-verity-verifier-dev) against an assembled image as an extra CI gate.
+
+Package: rpi-verity-verifier-dev
+Architecture: arm64
+Depends: ${shlibs:Depends}, ${misc:Depends},
+         initramfs-tools,
+         cryptsetup-bin,
+         rpifwcrypto
+Conflicts: rpi-verity-verifier
+Description: Permissive-mode variant of rpi-verity-verifier for dev images
+ Logs signature failures but continues rather than rebooting.
+ .
+ NEVER install in production images. The dev variant exists so that image
+ builders can diagnose misconfigurations on a test bench without the hard
+ reboot loop the production variant applies to any failure.
+
+Package: librpi-verity-verifier-dev
+Architecture: arm64
+Section: libdevel
+Depends: ${misc:Depends}
+Description: Headers and lint tool for the rpi-verity signed blob format
+ Provides:
+ .
+   * /usr/include/rpi_verity_blob.h — canonical packed struct + constants.
+   * /usr/include/rpi_verity_identity.h — shared OTP-serial derivation.
+   * /usr/lib/*/librpi_verity_identity.a — static lib linked by both the
+     verifier binary and the rpi-fastbootd signer.
+   * /usr/bin/rpi-verity-image-check — build-host lint tool for CI.
+ .
+ Used by rpi-fastbootd at build time so the signer emits blobs in the
+ exact format the verifier consumes.
+
+Package: librpi-verity-sign0
+Architecture: arm64
+Multi-Arch: same
+Section: libs
+Depends: ${shlibs:Depends}, ${misc:Depends},
+         rpifwcrypto
+Description: Runtime library: sign dm-verity blobs for rpi-verity-verifier
+ Exposes a stable C API (`rpi_verity_sign_apply`,
+ `rpi_verity_sign_from_params`, ...) that produces a signed blob
+ consumable by the rpi-verity-verifier boot-time check.
+ .
+ Used by rpi-fastbootd at provisioning time and by any OTA client that
+ updates a verity-protected system partition on a booted (LOCKED) device.
+ .
+ Internally wraps libcryptsetup for the hash-tree build step and
+ rpifwcrypto for the ECDSA sign step.
+
+Package: librpi-verity-sign-dev
+Architecture: arm64
+Section: libdevel
+Depends: librpi-verity-sign0 (= ${binary:Version}),
+         libcryptsetup-dev,
+         librpifwcrypto-dev,
+         librpi-verity-verifier-dev (= ${binary:Version}),
+         ${misc:Depends}
+Description: Development headers for librpi-verity-sign
+ Ships /usr/include/rpi_verity_sign.h and the pkg-config file so
+ downstream builds can locate the library. See rpi_verity_sign.h for
+ the full API.

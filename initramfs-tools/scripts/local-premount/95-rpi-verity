@@ -1,0 +1,140 @@
+#!/bin/sh
+# rpi-verity-verifier: local-premount orchestration.
+#
+# Runs after slot selection (90-rpi-ab-root) and before the root mount.
+# Resolves the active slot, invokes the verifier binary to verify the
+# signed blob at /mnt/persistent/<slot>.verity.rhsig, and — on success —
+# veritysetup-open the data partition and set ROOT to the mapper device.
+#
+# Two verifier binary names are recognised: /usr/bin/rpi-verity-verify
+# (strict, prod) and /usr/bin/rpi-verity-verify-permissive (dev, soft-fail).
+# The two packages Conflict: so only one is ever installed; we probe strict
+# first so an inadvertent dual-install fails safe.
+#
+# On any failure the verifier binary reboots the device (strict build) or
+# exits non-zero (permissive/dev build). The shell wrapper never sets ROOT
+# unless the verifier exited successfully.
+
+PREREQ=""
+prereqs()
+{
+    echo "$PREREQ"
+}
+
+case "$1" in
+    prereqs)
+        prereqs
+        exit 0
+        ;;
+esac
+
+. /scripts/functions
+
+msg()
+{
+    if [ -w /dev/kmsg ]; then
+        echo "$@" > /dev/kmsg 2>/dev/null || :
+    fi
+    echo "$@" >&2
+}
+
+fatal()
+{
+    msg "rpi-verity: $1"
+    reboot -f 2>/dev/null || echo b > /proc/sysrq-trigger
+    # Belt and braces — if somehow neither works, spin rather than
+    # returning to /init.
+    while :; do
+        sleep 1
+    done
+}
+
+# --- 1. Resolve active slot -------------------------------------------------
+
+ACTIVE_LINK=/dev/disk/by-slot/active/system
+if [ ! -L "$ACTIVE_LINK" ] && [ ! -b "$ACTIVE_LINK" ]; then
+    fatal "NO_ACTIVE_SLOT"
+fi
+
+# Derive slot name from the parent directory symlink (/dev/disk/by-slot/active
+# is typically a symlink to /dev/disk/by-slot/<slot-name>).
+ACTIVE_DIR=$(readlink /dev/disk/by-slot/active 2>/dev/null || echo "")
+if [ -z "$ACTIVE_DIR" ]; then
+    fatal "SLOT_RESOLVE"
+fi
+SLOT=$(basename "$ACTIVE_DIR")
+case "$SLOT" in
+    system-*)
+        ;;
+    *)
+        fatal "SLOT_NAME_UNEXPECTED"
+        ;;
+esac
+
+DATA_DEV=$(readlink -f "$ACTIVE_LINK" 2>/dev/null)
+if [ -z "$DATA_DEV" ] || [ ! -b "$DATA_DEV" ]; then
+    fatal "DATA_DEV_RESOLVE"
+fi
+
+# Hash dev: same as data dev for appended mode; if a separate by-slot link
+# exists for hash, prefer it.
+HASH_LINK=/dev/disk/by-slot/active/system-hash
+if [ -b "$HASH_LINK" ]; then
+    HASH_DEV=$(readlink -f "$HASH_LINK")
+else
+    HASH_DEV="$DATA_DEV"
+fi
+
+# --- 2. Mount /persistent read-only ----------------------------------------
+
+PERSIST=/mnt/persistent
+[ -d "$PERSIST" ] || mkdir -p "$PERSIST"
+
+PERSIST_LINK=/dev/disk/by-slot/active/persistent
+if [ ! -b "$PERSIST_LINK" ]; then
+    # Fallback: by-label.
+    PERSIST_LINK=/dev/disk/by-label/persistent
+fi
+if [ ! -b "$PERSIST_LINK" ]; then
+    fatal "PERSIST_DEV_MISSING"
+fi
+
+if ! mount -o ro,nosuid,nodev,noexec "$PERSIST_LINK" "$PERSIST" 2>/dev/null; then
+    # Already mounted? Try a remount-ro.
+    if ! mount -o remount,ro,nosuid,nodev,noexec "$PERSIST" 2>/dev/null; then
+        fatal "PERSIST_MOUNT"
+    fi
+fi
+
+# --- 3. Invoke verifier -----------------------------------------------------
+
+VERIFIER=
+for cand in /usr/bin/rpi-verity-verify /usr/bin/rpi-verity-verify-permissive; do
+    if [ -x "$cand" ]; then
+        VERIFIER=$cand
+        break
+    fi
+done
+if [ -z "$VERIFIER" ]; then
+    fatal "VERIFIER_MISSING"
+fi
+
+if ! "$VERIFIER" \
+        --slot "$SLOT" \
+        --data-dev "$DATA_DEV" \
+        --hash-dev "$HASH_DEV" \
+        --blob-dir "$PERSIST"; then
+    # Strict build: verify binary reboots before we get here.
+    # Permissive / dev build: it exits non-zero. Don't proceed.
+    fatal "VERIFIER_EXIT_NONZERO"
+fi
+
+# --- 4. Publish ROOT --------------------------------------------------------
+
+MAPPER=/dev/mapper/verity-${SLOT}
+if [ ! -b "$MAPPER" ]; then
+    fatal "MAPPER_MISSING"
+fi
+
+echo "ROOT=$MAPPER" >> /conf/param.conf
+msg "rpi-verity: OK slot=$SLOT root=$MAPPER"

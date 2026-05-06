@@ -1,0 +1,46 @@
+#!/bin/sh
+# rpi-verity-verifier initramfs hook.
+#
+# Copies the verifier binary and all of its runtime dependencies into the
+# initramfs so the local-premount/95-rpi-verity script can run before root
+# pivot.
+
+PREREQ=""
+prereqs()
+{
+    echo "$PREREQ"
+}
+
+case "$1" in
+    prereqs)
+        prereqs
+        exit 0
+        ;;
+esac
+
+. /usr/share/initramfs-tools/hook-functions
+
+# Strict and permissive packages Conflict:, so exactly one of these binary
+# paths exists at hook-run time. Probe strict first — if both ever co-exist
+# (manual install gone wrong), the strict build is preferred fail-safe.
+for cand in /usr/bin/rpi-verity-verify /usr/bin/rpi-verity-verify-permissive; do
+    if [ -x "$cand" ]; then
+        copy_exec "$cand"
+        break
+    fi
+done
+copy_exec /sbin/veritysetup || copy_exec /usr/sbin/veritysetup
+
+# rpifwcrypto CLI is useful for debugging in early userspace; the verifier
+# itself links librpifwcrypto.so and does not call the CLI. The shared lib
+# is already pulled in via copy_exec above (ldd dependency).
+copy_exec /usr/bin/rpi-fw-crypto || true
+
+manual_add_modules dm-mod
+manual_add_modules dm-verity
+
+# libcrypto (pulled in via ldd of the verifier binary) may need the
+# provider modules registered in initramfs. copy_exec handles this
+# transparently for linked libs.
+
+exit 0

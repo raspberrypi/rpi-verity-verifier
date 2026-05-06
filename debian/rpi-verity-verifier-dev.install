@@ -1,0 +1,3 @@
+debian/tmp-permissive/usr/bin/rpi-verity-verify-permissive usr/bin
+debian/tmp-permissive/usr/share/initramfs-tools/hooks/rpi-verity usr/share/initramfs-tools/hooks
+debian/tmp-permissive/usr/share/initramfs-tools/scripts/local-premount/95-rpi-verity usr/share/initramfs-tools/scripts/local-premount

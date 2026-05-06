@@ -1,0 +1,37 @@
+#!/usr/bin/make -f
+
+export DEB_BUILD_MAINT_OPTIONS = hardening=+all
+
+# Two concurrent builds: strict (prod) and permissive (dev). CMake is
+# invoked twice with different -DRPI_VERITY_PERMISSIVE values.
+
+%:
+	dh $@ --builddirectory=build-strict
+
+override_dh_auto_configure:
+	dh_auto_configure --builddirectory=build-strict -- \
+		-DCMAKE_BUILD_TYPE=Release \
+		-DBUILD_TESTING=OFF \
+		-DRPI_VERITY_PERMISSIVE=OFF
+	dh_auto_configure --builddirectory=build-permissive -- \
+		-DCMAKE_BUILD_TYPE=Release \
+		-DBUILD_TESTING=OFF \
+		-DRPI_VERITY_PERMISSIVE=ON
+
+override_dh_auto_build:
+	dh_auto_build --builddirectory=build-strict
+	dh_auto_build --builddirectory=build-permissive
+
+override_dh_auto_install:
+	dh_auto_install --builddirectory=build-strict \
+		--destdir=debian/tmp-strict
+	dh_auto_install --builddirectory=build-permissive \
+		--destdir=debian/tmp-permissive
+	# The permissive build installs as rpi-verity-verify-permissive
+	# directly (set in CMakeLists.txt) so the binary's name on the
+	# filesystem advertises the build's weakened guarantees in ps,
+	# journalctl, and copy_exec output. Conflicts: in debian/control
+	# keeps the two packages mutually exclusive at install time.
+
+override_dh_auto_test:
+	dh_auto_test --builddirectory=build-strict

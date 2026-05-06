@@ -1,0 +1,4 @@
+debian/tmp-strict/usr/include/rpi_verity_blob.h usr/include
+debian/tmp-strict/usr/include/rpi_verity_identity.h usr/include
+debian/tmp-strict/usr/lib/aarch64-linux-gnu/librpi_verity_identity.a usr/lib/aarch64-linux-gnu
+debian/tmp-strict/usr/bin/rpi-verity-image-check usr/bin

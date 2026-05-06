@@ -1,0 +1,69 @@
+rpi-verity-verifier for Debian
+==============================
+
+Threat model — in scope
+-----------------------
+
+The verifier defeats an attacker with write access to /persistent/, the GPT,
+the system data partition, or the hash tree, but without knowledge of the
+per-device OTP private key and without the ability to re-sign the boot image.
+Against such an adversary:
+
+  * The root hash AND all veritysetup parameters (salt, block sizes,
+    data_blocks, hash_area_offset) are signed. Tampering with any parameter
+    invalidates the signature.
+  * The signed blob is bound to the device's OTP serial and the logical
+    slot name, so signed blobs are non-portable between devices or slots.
+  * On-disk tampering invalidates dm-verity integrity even if the signature
+    check were bypassed.
+
+Threat model — out of scope
+---------------------------
+
+* Post-root-exploit OTP extraction.  Per the rpifwcrypto upstream README,
+  the firmware crypto service is explicitly not a hardware security module.
+  An attacker with root code execution on the (already-verity-sealed) rootfs
+  can extract the OTP private key via direct VideoCore mailbox access or
+  kernel-level OTP reads — paths unaffected by the LOCKED flag.  With the
+  key they can forge signed blobs for this device.  The verifier mitigates
+  offline tampering and pre-root attacks; it does NOT mitigate post-root
+  exploitation.
+
+* Rollback of a previously-valid signed blob.  Mitigated operationally:
+  rpi-fastbootd's signer step wipes /persistent/<slot>.verity.rhsig before
+  rewriting the hash tree.  At the verifier level, signed_at is forensic-
+  only, not enforced.
+
+* Key rotation.  The OTP ECDSA keypair is one-shot per device life.
+
+* Field upgrade of the verifier on a sealed rootfs.  The verifier ships
+  inside the signed initramfs; it is upgraded only by shipping a new signed
+  boot.img via the A/B + rpi-eeprom-update flow, not by apt upgrade on a
+  running sealed device.  The package has no postinst that detects a
+  live verity-mounted root; dpkg never runs on one in the intended
+  workflow.
+
+Preconditions
+-------------
+
+This package is intended to be layered into an assembled rootfs image by
+rpi-image-gen, NOT installed onto a live system.  dpkg runs in a build
+chroot where the device state is not observable, so all enforcement is at
+boot time by /usr/bin/rpi-verity-verify itself.  For a failure-free boot:
+
+  1. The boot.img carrying this package's initramfs MUST be authenticated
+     by firmware (customer OTP public-key hash programmed).  If the customer
+     OTP is all-zero the verifier aborts with SECURE_BOOT_NOT_ENFORCED.
+
+  2. The image's config.txt (inside the authenticated boot.img) MUST
+     include `lock_device_private_key=1`.  If this is missing, the verifier
+     aborts with KEY_NOT_LOCKED.
+
+  3. A signed blob MUST exist at /persistent/<slot>.verity.rhsig for the
+     active slot.  Absence ⇒ NO_BLOB, reboot.
+
+The rpi-verity-image-check tool in librpi-verity-verifier-dev validates
+the first two statically; the third is a runtime prerequisite satisfied by
+a prior rpi-fastbootd signing pass.
+
+ -- Tom Dewey <tom.dewey@raspberrypi.com>  Thu, 23 Apr 2026 00:00:00 +0000
