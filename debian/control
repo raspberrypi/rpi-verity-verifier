@@ -7,7 +7,7 @@ Build-Depends: debhelper-compat (= 13),
                pkg-config,
                libssl-dev,
                libcryptsetup-dev,
-               librpifwcrypto-dev
+               librpifwcrypto-dev (>= 20260626)
 Standards-Version: 4.7.2
 Homepage: https://www.raspberrypi.com/
 Vcs-Git: https://github.com/raspberrypi/rpi-verity-verifier.git

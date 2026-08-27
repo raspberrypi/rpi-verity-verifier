@@ -22,7 +22,7 @@ This package requires, and enforces at runtime:
    booted `boot.img` is signature-verified by firmware. Detected by reading
    `/sys/bus/nvmem/devices/nvmem_cust0/nvmem`: all-zero means not provisioned.
 2. **`lock_device_private_key=1`** in the signed `config.txt` — firmware
-   sets `ARM_CRYPTO_KEY_STATUS_LOCKED` before any userspace runs, closing
+   sets `ARM_CRYPTO_KEY_STATUS_READ_LOCKED` before any userspace runs, closing
    the OTP-privkey-exfiltration window. Verified via
    `rpi_fw_crypto_get_key_status`.
 3. **Provisioning has produced a signed blob** for the active slot at

@@ -8,7 +8,7 @@
  * Flow (matches "Verifier flow" in the design doc):
  *   1. Init libcrypto with no-config-file.       [H1]
  *   2. Confirm secure-boot enforcement.           [M4]
- *   3. Confirm firmware LOCKED flag.              [C3]
+ *   3. Confirm firmware READ_LOCKED flag.         [C3]
  *   4. Ensure /mnt/persistent is mounted RO.      [H3]
  *   5. Open blob with O_NOFOLLOW, parse header.   [H2, H3]
  *   6. Fetch pubkey via rpi_fw_crypto_get_pubkey.
@@ -123,7 +123,7 @@ static void step2_check_secure_boot(void)
 }
 
 /* ------------------------------------------------------------------------- */
-/* Step 3: confirm firmware LOCKED flag [C3] */
+/* Step 3: confirm firmware READ_LOCKED flag [C3] */
 
 static void step3_check_locked(void)
 {
@@ -132,7 +132,16 @@ static void step3_check_locked(void)
     if (rc != 0) {
         die("KEY_STATUS_FETCH");
     }
-    if (!(status & ARM_CRYPTO_KEY_STATUS_LOCKED)) {
+    /* READ_LOCKED is the successor to the old single-bit
+     * ARM_CRYPTO_KEY_STATUS_LOCKED, which raspi-utils 20260626 split into
+     * READ/GEN/SIGN/HMAC/USAGE_LOCKED. It is the bit that closes the raw
+     * private-key export path, which is exactly what [C3] requires — sign
+     * and hmac deliberately keep working under it.
+     *
+     * Do not widen this mask. The provisioning lock pass sets READ_LOCKED
+     * and nothing else, so requiring any of the other bits would fail this
+     * gate on every correctly-provisioned device. */
+    if (!(status & ARM_CRYPTO_KEY_STATUS_READ_LOCKED)) {
         die("KEY_NOT_LOCKED");
     }
 }
@@ -532,7 +541,7 @@ int main(int argc, char **argv)
     /* 2. secure-boot enforcement [M4] */
     step2_check_secure_boot();
 
-    /* 3. firmware LOCKED [C3] */
+    /* 3. firmware READ_LOCKED [C3] */
     step3_check_locked();
 
     /* 4. /mnt/persistent read-only [H3] */
